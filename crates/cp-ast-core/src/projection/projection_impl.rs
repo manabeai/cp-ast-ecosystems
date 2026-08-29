@@ -1,7 +1,7 @@
 use super::api::ProjectionAPI;
 use super::types::{
-    AvailableAction, CandidateKind, CompletenessSummary, NodeDetail, NodeEditProjection,
-    NotEditableReason, ProjectedNode, SlotEntry,
+    AvailableAction, AxisEditProjection, CandidateKind, CompletenessSummary, NodeDetail,
+    NodeEditProjection, NotEditableReason, ProjectedNode, RemoveNodeProjection, SlotEntry,
 };
 use crate::constraint::{ArithOp, Constraint, ExpectedType, Expression};
 use crate::operation::AstEngine;
@@ -170,7 +170,10 @@ impl ProjectionAPI for AstEngine {
     }
 }
 
-fn node_edit_projection(engine: &AstEngine, node_id: NodeId) -> Option<NodeEditProjection> {
+pub(super) fn node_edit_projection(
+    engine: &AstEngine,
+    node_id: NodeId,
+) -> Option<NodeEditProjection> {
     let node = engine.structure.get(node_id)?;
     let value_type = expected_type(engine, node_id)
         .map_or("number", |typ| match typ {
@@ -180,25 +183,90 @@ fn node_edit_projection(engine: &AstEngine, node_id: NodeId) -> Option<NodeEditP
         })
         .to_owned();
 
+    let remove = node_remove_projection(engine, node_id);
     match node.kind() {
         NodeKind::Scalar { name } => Some(NodeEditProjection {
             kind: "scalar".to_owned(),
             name: name.as_str().to_owned(),
-            value_type,
+            value_type: value_type.clone(),
+            base_type: value_type,
             length_expr: None,
-            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned()],
+            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned(), "matrix".to_owned()],
             allowed_types: vec!["number".to_owned(), "char".to_owned(), "string".to_owned()],
+            horizontal: AxisEditProjection {
+                mode: "none".to_owned(),
+                length_expr: None,
+            },
+            vertical: AxisEditProjection {
+                mode: "none".to_owned(),
+                length_expr: None,
+            },
+            remove,
         }),
         NodeKind::Array { name, length } => Some(NodeEditProjection {
             kind: "array".to_owned(),
             name: name.as_str().to_owned(),
-            value_type,
+            value_type: value_type.clone(),
+            base_type: value_type,
             length_expr: Some(format_expr_with_names(length, engine)),
-            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned()],
+            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned(), "matrix".to_owned()],
             allowed_types: vec!["number".to_owned(), "char".to_owned(), "string".to_owned()],
+            horizontal: AxisEditProjection {
+                mode: "repeat".to_owned(),
+                length_expr: Some(format_expr_with_names(length, engine)),
+            },
+            vertical: AxisEditProjection {
+                mode: "none".to_owned(),
+                length_expr: None,
+            },
+            remove,
+        }),
+        NodeKind::Matrix { name, rows, cols } => Some(NodeEditProjection {
+            kind: "matrix".to_owned(),
+            name: name.as_str().to_owned(),
+            value_type: value_type.clone(),
+            base_type: value_type,
+            length_expr: Some(ref_to_name(cols, engine)),
+            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned(), "matrix".to_owned()],
+            allowed_types: vec!["number".to_owned(), "char".to_owned(), "string".to_owned()],
+            horizontal: AxisEditProjection {
+                mode: "repeat".to_owned(),
+                length_expr: Some(ref_to_name(cols, engine)),
+            },
+            vertical: AxisEditProjection {
+                mode: "repeat".to_owned(),
+                length_expr: Some(ref_to_name(rows, engine)),
+            },
+            remove,
         }),
         _ => None,
     }
+}
+
+fn node_remove_projection(engine: &AstEngine, node_id: NodeId) -> Option<RemoveNodeProjection> {
+    if node_id == engine.structure.root() {
+        return None;
+    }
+    for parent in engine.structure.iter() {
+        let slot_name = match parent.kind() {
+            NodeKind::Sequence { children } if children.contains(&node_id) => Some("children"),
+            NodeKind::Section { body, .. } | NodeKind::Repeat { body, .. }
+                if body.contains(&node_id) =>
+            {
+                Some("body")
+            }
+            NodeKind::Tuple { elements } if elements.contains(&node_id) => Some("elements"),
+            _ => None,
+        };
+        if let Some(slot_name) = slot_name {
+            return Some(RemoveNodeProjection {
+                parent_id: parent.id(),
+                slot_name: slot_name.to_owned(),
+                child_id: node_id,
+            });
+        }
+    }
+    None
 }
 
 fn expected_type(engine: &AstEngine, node_id: NodeId) -> Option<ExpectedType> {

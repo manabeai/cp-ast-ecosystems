@@ -179,6 +179,12 @@ fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
             element_type: var_type(field(draft, "type")?)?,
             length: length_spec(field(draft, "length")?, &draft.variables),
         }),
+        "matrix" => Ok(FillContent::Grid {
+            name: field(draft, "name")?.to_owned(),
+            rows: length_spec(field(draft, "rows")?, &draft.variables),
+            cols: length_spec(field(draft, "cols")?, &draft.variables),
+            cell_type: var_type(field(draft, "type")?)?,
+        }),
         "repeat" => Ok(FillContent::Repeat {
             count: length_spec(field(draft, "count")?, &draft.variables),
         }),
@@ -224,8 +230,8 @@ fn required_option<'a>(value: Option<&'a String>, name: &str) -> Result<&'a str,
 
 fn var_type(value: &str) -> Result<VarType, String> {
     match value {
-        "number" | "Int" => Ok(VarType::Int),
-        "string" | "Str" => Ok(VarType::Str),
+        "number" | "Number" | "Int" => Ok(VarType::Int),
+        "string" | "String" | "Str" => Ok(VarType::Str),
         "char" | "Char" => Ok(VarType::Char),
         other => Err(format!("unsupported variable type: {other}")),
     }

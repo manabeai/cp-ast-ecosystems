@@ -399,12 +399,25 @@ pub struct SumBoundDefDto {
 /// Rich projection of the entire AST for the editor UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullProjectionDto {
+    pub input_format: InputFormatProjectionDto,
     pub nodes: Vec<ProjectedNodeDto>,
     pub structure_lines: Vec<StructureLineDto>,
     pub hotspots: Vec<HotspotDto>,
     pub constraints: ProjectedConstraintsDto,
     pub available_vars: Vec<ExprCandidateDto>,
     pub completeness: CompletenessSummaryDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputFormatProjectionDto {
+    pub lines: Vec<InputFormatLineProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputFormatLineProjectionDto {
+    pub depth: usize,
+    pub tex: String,
+    pub node_ids: Vec<String>,
 }
 
 /// A display row in the Structure pane.
@@ -430,9 +443,26 @@ pub struct NodeEditProjectionDto {
     pub kind: String,
     pub name: String,
     pub value_type: String,
+    pub base_type: String,
     pub length_expr: Option<String>,
     pub allowed_kinds: Vec<String>,
     pub allowed_types: Vec<String>,
+    pub horizontal: AxisEditProjectionDto,
+    pub vertical: AxisEditProjectionDto,
+    pub remove: Option<RemoveNodeProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AxisEditProjectionDto {
+    pub mode: String,
+    pub length_expr: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveNodeProjectionDto {
+    pub parent_id: String,
+    pub slot_name: String,
+    pub child_id: String,
 }
 
 /// An insertion point in the UI.
@@ -501,16 +531,38 @@ pub enum ConstraintEditProjectionDto {
         lower: String,
         upper: String,
         constraint_id: Option<String>,
+        slider: IntervalSliderProjectionDto,
     },
     CharSet {
         charset: CharSetSpecDto,
         constraint_id: Option<String>,
+        choices: Vec<CharSetChoiceProjectionDto>,
     },
     StringLength {
         min: String,
         max: String,
         constraint_id: Option<String>,
+        slider: IntervalSliderProjectionDto,
     },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntervalSliderProjectionDto {
+    pub stops: Vec<IntervalStopProjectionDto>,
+    pub lower_index: usize,
+    pub upper_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntervalStopProjectionDto {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharSetChoiceProjectionDto {
+    pub value: String,
+    pub preview: String,
 }
 
 /// An unfilled constraint generated on-the-fly by projection.

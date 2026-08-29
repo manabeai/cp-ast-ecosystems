@@ -2,17 +2,20 @@
 
 use cp_ast_core::constraint::CharSetSpec;
 use cp_ast_core::projection::types::{
-    CandidateField, CompletedConstraint, CompletenessSummary, ConstraintEditProjection,
-    ConstraintItem, ConstraintItemStatus, DraftConstraint, ExprCandidate, FullProjection,
-    HoleCandidateDetail, Hotspot, HotspotAction, HotspotActionKind, HotspotDirection,
-    NodeEditProjection, ProjectedConstraints, ProjectedNode, StructureLine,
+    CandidateField, CharSetChoiceProjection, CompletedConstraint, CompletenessSummary,
+    ConstraintEditProjection, ConstraintItem, ConstraintItemStatus, DraftConstraint, ExprCandidate,
+    FullProjection, HoleCandidateDetail, Hotspot, HotspotAction, HotspotActionKind,
+    HotspotDirection, InputFormatProjection, IntervalSliderProjection, NodeEditProjection,
+    ProjectedConstraints, ProjectedNode, StructureLine,
 };
 
 use crate::dto::{
-    CandidateFieldDto, CharSetSpecDto, CompletedConstraintDto, CompletenessSummaryDto,
-    ConstraintEditProjectionDto, ConstraintItemDto, DraftConstraintDto, ExprCandidateDto,
-    FullProjectionDto, HoleCandidateDetailDto, HotspotActionDto, HotspotDto, NodeEditProjectionDto,
-    ProjectedConstraintsDto, ProjectedNodeDto, StructureLineDto,
+    AxisEditProjectionDto, CandidateFieldDto, CharSetChoiceProjectionDto, CharSetSpecDto,
+    CompletedConstraintDto, CompletenessSummaryDto, ConstraintEditProjectionDto, ConstraintItemDto,
+    DraftConstraintDto, ExprCandidateDto, FullProjectionDto, HoleCandidateDetailDto,
+    HotspotActionDto, HotspotDto, InputFormatLineProjectionDto, InputFormatProjectionDto,
+    IntervalSliderProjectionDto, IntervalStopProjectionDto, NodeEditProjectionDto,
+    ProjectedConstraintsDto, ProjectedNodeDto, RemoveNodeProjectionDto, StructureLineDto,
 };
 use crate::error::ConversionError;
 
@@ -29,6 +32,7 @@ pub fn serialize_projection(proj: &FullProjection) -> Result<String, ConversionE
 #[must_use]
 pub fn projection_to_dto(proj: &FullProjection) -> FullProjectionDto {
     FullProjectionDto {
+        input_format: input_format_to_dto(&proj.input_format),
         nodes: proj.nodes.iter().map(projected_node_to_dto).collect(),
         structure_lines: proj
             .structure_lines
@@ -43,6 +47,24 @@ pub fn projection_to_dto(proj: &FullProjection) -> FullProjectionDto {
             .map(expr_candidate_to_dto)
             .collect(),
         completeness: completeness_to_dto(&proj.completeness),
+    }
+}
+
+fn input_format_to_dto(input: &InputFormatProjection) -> InputFormatProjectionDto {
+    InputFormatProjectionDto {
+        lines: input
+            .lines
+            .iter()
+            .map(|line| InputFormatLineProjectionDto {
+                depth: line.depth,
+                tex: line.tex.clone(),
+                node_ids: line
+                    .node_ids
+                    .iter()
+                    .map(|id| id.value().to_string())
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -68,9 +90,23 @@ fn node_edit_to_dto(edit: &NodeEditProjection) -> NodeEditProjectionDto {
         kind: edit.kind.clone(),
         name: edit.name.clone(),
         value_type: edit.value_type.clone(),
+        base_type: edit.base_type.clone(),
         length_expr: edit.length_expr.clone(),
         allowed_kinds: edit.allowed_kinds.clone(),
         allowed_types: edit.allowed_types.clone(),
+        horizontal: AxisEditProjectionDto {
+            mode: edit.horizontal.mode.clone(),
+            length_expr: edit.horizontal.length_expr.clone(),
+        },
+        vertical: AxisEditProjectionDto {
+            mode: edit.vertical.mode.clone(),
+            length_expr: edit.vertical.length_expr.clone(),
+        },
+        remove: edit.remove.as_ref().map(|remove| RemoveNodeProjectionDto {
+            parent_id: remove.parent_id.value().to_string(),
+            slot_name: remove.slot_name.clone(),
+            child_id: remove.child_id.value().to_string(),
+        }),
     }
 }
 
@@ -176,27 +212,55 @@ fn constraint_edit_to_dto(edit: &ConstraintEditProjection) -> ConstraintEditProj
             lower,
             upper,
             constraint_id,
+            slider,
         } => ConstraintEditProjectionDto::Range {
             lower: lower.clone(),
             upper: upper.clone(),
             constraint_id: constraint_id.clone(),
+            slider: slider_to_dto(slider),
         },
         ConstraintEditProjection::CharSet {
             charset,
             constraint_id,
+            choices,
         } => ConstraintEditProjectionDto::CharSet {
             charset: charset_spec_to_dto(charset),
             constraint_id: constraint_id.clone(),
+            choices: choices.iter().map(charset_choice_to_dto).collect(),
         },
         ConstraintEditProjection::StringLength {
             min,
             max,
             constraint_id,
+            slider,
         } => ConstraintEditProjectionDto::StringLength {
             min: min.clone(),
             max: max.clone(),
             constraint_id: constraint_id.clone(),
+            slider: slider_to_dto(slider),
         },
+    }
+}
+
+fn slider_to_dto(slider: &IntervalSliderProjection) -> IntervalSliderProjectionDto {
+    IntervalSliderProjectionDto {
+        stops: slider
+            .stops
+            .iter()
+            .map(|stop| IntervalStopProjectionDto {
+                value: stop.value.clone(),
+                label: stop.label.clone(),
+            })
+            .collect(),
+        lower_index: slider.lower_index,
+        upper_index: slider.upper_index,
+    }
+}
+
+fn charset_choice_to_dto(choice: &CharSetChoiceProjection) -> CharSetChoiceProjectionDto {
+    CharSetChoiceProjectionDto {
+        value: choice.value.clone(),
+        preview: choice.preview.clone(),
     }
 }
 
