@@ -400,12 +400,14 @@ pub struct SumBoundDefDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullProjectionDto {
     pub input_format: InputFormatProjectionDto,
+    pub input_surface: InputSurfaceProjectionDto,
     pub nodes: Vec<ProjectedNodeDto>,
     pub structure_lines: Vec<StructureLineDto>,
     pub hotspots: Vec<HotspotDto>,
     pub constraints: ProjectedConstraintsDto,
     pub available_vars: Vec<ExprCandidateDto>,
     pub completeness: CompletenessSummaryDto,
+    pub generation: GenerationProjectionDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -456,6 +458,21 @@ pub struct NodeEditProjectionDto {
 pub struct AxisEditProjectionDto {
     pub mode: String,
     pub length_expr: Option<String>,
+    pub options: Vec<AxisOptionProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AxisOptionProjectionDto {
+    pub value: String,
+    pub label: String,
+    pub node_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputSurfaceProjectionDto {
+    pub name_helpers: Vec<String>,
+    pub primitive_types: Vec<String>,
+    pub axis_options: Vec<AxisOptionProjectionDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -599,4 +616,18 @@ pub struct CompletenessSummaryDto {
     pub filled_slots: usize,
     pub unsatisfied_constraints: usize,
     pub is_complete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenerationProjectionDto {
+    pub can_generate: bool,
+    pub blockers: Vec<GenerationBlockerProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenerationBlockerProjectionDto {
+    pub kind: String,
+    pub count: usize,
+    pub target_ids: Vec<String>,
+    pub target_names: Vec<String>,
 }

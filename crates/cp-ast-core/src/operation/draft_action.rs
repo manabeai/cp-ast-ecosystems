@@ -170,6 +170,7 @@ pub fn build_replace_action_from_draft(draft: &NodeReplacementDraft) -> Result<A
 
 fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
     match draft.candidate.as_str() {
+        "direct" => build_direct_fill_content(draft),
         "scalar" => Ok(FillContent::Scalar {
             name: field(draft, "name")?.to_owned(),
             typ: var_type(field(draft, "type")?)?,
@@ -210,6 +211,38 @@ fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
         }),
         other => Err(format!("unsupported candidate: {other}")),
     }
+}
+
+fn build_direct_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
+    let name = field(draft, "name")?.to_owned();
+    let typ = var_type(field(draft, "type")?)?;
+    let horizontal = optional_axis(draft, "horizontal");
+    let vertical = optional_axis(draft, "vertical");
+
+    match (horizontal, vertical) {
+        (None, None) => Ok(FillContent::Scalar { name, typ }),
+        (Some(length), None) => Ok(FillContent::Array {
+            name,
+            element_type: typ,
+            length: length_spec(length, &draft.variables),
+        }),
+        (Some(cols), Some(rows)) => Ok(FillContent::Grid {
+            name,
+            rows: length_spec(rows, &draft.variables),
+            cols: length_spec(cols, &draft.variables),
+            cell_type: typ,
+        }),
+        (None, Some(_)) => Err("vertical axis requires a horizontal axis".to_owned()),
+    }
+}
+
+fn optional_axis<'a>(draft: &'a HotspotDraft, name: &str) -> Option<&'a str> {
+    draft
+        .fields
+        .get(name)
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "none")
 }
 
 fn field<'a>(draft: &'a HotspotDraft, name: &str) -> Result<&'a str, String> {

@@ -1,7 +1,8 @@
 use super::api::ProjectionAPI;
 use super::types::{
-    AvailableAction, AxisEditProjection, CandidateKind, CompletenessSummary, NodeDetail,
-    NodeEditProjection, NotEditableReason, ProjectedNode, RemoveNodeProjection, SlotEntry,
+    AvailableAction, AxisEditProjection, AxisOptionProjection, CandidateKind, CompletenessSummary,
+    NodeDetail, NodeEditProjection, NotEditableReason, ProjectedNode, RemoveNodeProjection,
+    SlotEntry,
 };
 use crate::constraint::{ArithOp, Constraint, ExpectedType, Expression};
 use crate::operation::AstEngine;
@@ -184,6 +185,7 @@ pub(super) fn node_edit_projection(
         .to_owned();
 
     let remove = node_remove_projection(engine, node_id);
+    let axis_options = axis_options(engine, Some(node_id));
     match node.kind() {
         NodeKind::Scalar { name } => Some(NodeEditProjection {
             kind: "scalar".to_owned(),
@@ -196,10 +198,12 @@ pub(super) fn node_edit_projection(
             horizontal: AxisEditProjection {
                 mode: "none".to_owned(),
                 length_expr: None,
+                options: axis_options.clone(),
             },
             vertical: AxisEditProjection {
                 mode: "none".to_owned(),
                 length_expr: None,
+                options: axis_options,
             },
             remove,
         }),
@@ -214,10 +218,12 @@ pub(super) fn node_edit_projection(
             horizontal: AxisEditProjection {
                 mode: "repeat".to_owned(),
                 length_expr: Some(format_expr_with_names(length, engine)),
+                options: axis_options.clone(),
             },
             vertical: AxisEditProjection {
                 mode: "none".to_owned(),
                 length_expr: None,
+                options: axis_options,
             },
             remove,
         }),
@@ -232,15 +238,40 @@ pub(super) fn node_edit_projection(
             horizontal: AxisEditProjection {
                 mode: "repeat".to_owned(),
                 length_expr: Some(ref_to_name(cols, engine)),
+                options: axis_options.clone(),
             },
             vertical: AxisEditProjection {
                 mode: "repeat".to_owned(),
                 length_expr: Some(ref_to_name(rows, engine)),
+                options: axis_options,
             },
             remove,
         }),
         _ => None,
     }
+}
+
+pub(super) fn axis_options(
+    engine: &AstEngine,
+    excluded_node: Option<NodeId>,
+) -> Vec<AxisOptionProjection> {
+    engine
+        .structure
+        .iter()
+        .filter(|node| Some(node.id()) != excluded_node)
+        .filter_map(|node| match node.kind() {
+            NodeKind::Scalar { name }
+                if expected_type(engine, node.id()).is_none_or(|typ| typ == ExpectedType::Int) =>
+            {
+                Some(AxisOptionProjection {
+                    value: name.as_str().to_owned(),
+                    label: name.as_str().to_owned(),
+                    node_id: node.id(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn node_remove_projection(engine: &AstEngine, node_id: NodeId) -> Option<RemoveNodeProjection> {

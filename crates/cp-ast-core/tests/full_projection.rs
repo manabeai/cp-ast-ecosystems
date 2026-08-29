@@ -14,6 +14,8 @@ fn empty_engine_has_below_hotspot() {
         "Empty engine should have a below hotspot"
     );
     assert_eq!(proj.hotspots[0].direction, HotspotDirection::Below);
+    assert!(!proj.generation.can_generate);
+    assert_eq!(proj.generation.blockers[0].kind, "empty_input");
 }
 
 #[test]
@@ -340,6 +342,45 @@ fn node_edit_projection_exposes_cartesian_axes_and_remove_route() {
     assert_eq!(remove.parent_id, root);
     assert_eq!(remove.slot_name, "children");
     assert_eq!(remove.child_id, n);
+    assert!(edit.horizontal.options.is_empty());
+}
+
+#[test]
+fn direct_input_surface_projects_axis_options_and_generation_recovery_targets() {
+    let mut engine = AstEngine::new();
+    let root = engine.structure.root();
+    let n = *engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Scalar {
+                name: "N".to_owned(),
+                typ: VarType::Int,
+            },
+        })
+        .unwrap()
+        .created_nodes
+        .last()
+        .unwrap();
+
+    let projection = cp_ast_core::projection::project_full(&engine);
+    assert!(
+        projection
+            .input_surface
+            .axis_options
+            .iter()
+            .any(|option| option.value == "N" && option.node_id == n)
+    );
+    assert!(!projection.generation.can_generate);
+    let blocker = projection
+        .generation
+        .blockers
+        .iter()
+        .find(|blocker| blocker.kind == "constraints")
+        .unwrap();
+    assert_eq!(blocker.count, 1);
+    assert_eq!(blocker.target_ids, vec![n]);
+    assert_eq!(blocker.target_names, vec!["N"]);
 }
 
 #[test]

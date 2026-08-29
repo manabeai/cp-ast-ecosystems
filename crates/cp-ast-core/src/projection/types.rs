@@ -32,6 +32,23 @@ pub struct NodeEditProjection {
 pub struct AxisEditProjection {
     pub mode: String,
     pub length_expr: Option<String>,
+    pub options: Vec<AxisOptionProjection>,
+}
+
+/// One legal scalar variable reference for a repeat axis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AxisOptionProjection {
+    pub value: String,
+    pub label: String,
+    pub node_id: NodeId,
+}
+
+/// Domain-projected options shared by direct primitive × axis editors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InputSurfaceProjection {
+    pub name_helpers: Vec<String>,
+    pub primitive_types: Vec<String>,
+    pub axis_options: Vec<AxisOptionProjection>,
 }
 
 /// Declarative route for removing a node from its parent slot.
@@ -93,12 +110,30 @@ pub struct CompletenessSummary {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FullProjection {
     pub input_format: InputFormatProjection,
+    pub input_surface: InputSurfaceProjection,
     pub nodes: Vec<ProjectedNode>,
     pub structure_lines: Vec<StructureLine>,
     pub hotspots: Vec<Hotspot>,
     pub constraints: ProjectedConstraints,
     pub available_vars: Vec<ExprCandidate>,
     pub completeness: CompletenessSummary,
+    pub generation: GenerationProjection,
+}
+
+/// Whether the current document can generate and the exact recovery routes when it cannot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GenerationProjection {
+    pub can_generate: bool,
+    pub blockers: Vec<GenerationBlockerProjection>,
+}
+
+/// One grouped reason that blocks sample generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GenerationBlockerProjection {
+    pub kind: String,
+    pub count: usize,
+    pub target_ids: Vec<NodeId>,
+    pub target_names: Vec<String>,
 }
 
 /// Competitive-programming input notation projected as editable TeX rows.

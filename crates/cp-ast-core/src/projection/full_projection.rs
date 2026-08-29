@@ -7,13 +7,13 @@ use std::collections::HashSet;
 
 use super::api::ProjectionAPI;
 use super::input_format::project_input_format;
-use super::projection_impl::{make_label, node_edit_projection};
+use super::projection_impl::{axis_options, make_label, node_edit_projection};
 use super::types::{
     CandidateField, CharSetChoiceProjection, CompletedConstraint, ConstraintEditProjection,
     ConstraintItem, ConstraintItemStatus, DraftConstraint, ExprCandidate, FullProjection,
-    HoleCandidateDetail, Hotspot, HotspotAction, HotspotActionKind, HotspotDirection,
-    IntervalSliderProjection, IntervalStopProjection, ProjectedConstraints, ProjectedNode,
-    StructureLine,
+    GenerationBlockerProjection, GenerationProjection, HoleCandidateDetail, Hotspot, HotspotAction,
+    HotspotActionKind, HotspotDirection, InputSurfaceProjection, IntervalSliderProjection,
+    IntervalStopProjection, ProjectedConstraints, ProjectedNode, StructureLine,
 };
 use crate::constraint::{Constraint, ExpectedType, Expression};
 use crate::operation::AstEngine;
@@ -37,21 +37,85 @@ const RIGHT_CANDIDATES: &[&str] = &["scalar", "array", "matrix"];
 #[must_use]
 pub fn project_full(engine: &AstEngine) -> FullProjection {
     let input_format = project_input_format(engine);
+    let input_surface = InputSurfaceProjection {
+        name_helpers: ["N", "M", "H", "W", "A", "B", "S", "T", "Q"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        primitive_types: ["number", "string", "char"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        axis_options: axis_options(engine, None),
+    };
     let nodes = engine.nodes();
     let structure_lines = generate_structure_lines(engine);
     let completeness = engine.completeness();
     let hotspots = generate_hotspots(engine);
     let constraints = generate_constraints(engine);
     let available_vars = collect_available_vars(engine);
+    let generation = generation_projection(&nodes, &constraints, &available_vars);
 
     FullProjection {
         input_format,
+        input_surface,
         nodes,
         structure_lines,
         hotspots,
         constraints,
         available_vars,
         completeness,
+        generation,
+    }
+}
+
+fn generation_projection(
+    nodes: &[ProjectedNode],
+    constraints: &ProjectedConstraints,
+    available_vars: &[ExprCandidate],
+) -> GenerationProjection {
+    let mut blockers = Vec::new();
+
+    if available_vars.is_empty() {
+        blockers.push(GenerationBlockerProjection {
+            kind: "empty_input".to_owned(),
+            count: 1,
+            target_ids: Vec::new(),
+            target_names: Vec::new(),
+        });
+    }
+
+    let holes = nodes.iter().filter(|node| node.is_hole).collect::<Vec<_>>();
+    if !holes.is_empty() {
+        blockers.push(GenerationBlockerProjection {
+            kind: "structure".to_owned(),
+            count: holes.len(),
+            target_ids: holes.iter().map(|node| node.id).collect(),
+            target_names: holes.iter().map(|node| node.label.clone()).collect(),
+        });
+    }
+
+    if !constraints.drafts.is_empty() {
+        let mut seen = HashSet::new();
+        let mut target_ids = Vec::new();
+        let mut target_names = Vec::new();
+        for draft in &constraints.drafts {
+            if seen.insert(draft.target_id) {
+                target_ids.push(draft.target_id);
+                target_names.push(draft.target_name.clone());
+            }
+        }
+        blockers.push(GenerationBlockerProjection {
+            kind: "constraints".to_owned(),
+            count: constraints.drafts.len(),
+            target_ids,
+            target_names,
+        });
+    }
+
+    GenerationProjection {
+        can_generate: blockers.is_empty(),
+        blockers,
     }
 }
 
