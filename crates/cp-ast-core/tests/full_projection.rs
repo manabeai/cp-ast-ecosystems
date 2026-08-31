@@ -364,6 +364,7 @@ fn direct_input_surface_projects_axis_options_and_generation_recovery_targets() 
         .unwrap();
 
     let projection = cp_ast_core::projection::project_full(&engine);
+    assert_eq!(projection.input_surface.name_max_chars, 1);
     assert!(
         projection
             .input_surface

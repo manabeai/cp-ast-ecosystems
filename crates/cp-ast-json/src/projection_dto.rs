@@ -58,6 +58,7 @@ pub fn projection_to_dto(proj: &FullProjection) -> FullProjectionDto {
 fn input_surface_to_dto(input: &InputSurfaceProjection) -> InputSurfaceProjectionDto {
     InputSurfaceProjectionDto {
         name_helpers: input.name_helpers.clone(),
+        name_max_chars: input.name_max_chars,
         primitive_types: input.primitive_types.clone(),
         axis_options: input.axis_options.iter().map(axis_option_to_dto).collect(),
     }

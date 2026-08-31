@@ -42,6 +42,7 @@ pub fn project_full(engine: &AstEngine) -> FullProjection {
             .into_iter()
             .map(str::to_owned)
             .collect(),
+        name_max_chars: 1,
         primitive_types: ["number", "string", "char"]
             .into_iter()
             .map(str::to_owned)

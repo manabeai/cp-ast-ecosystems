@@ -214,7 +214,7 @@ fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
 }
 
 fn build_direct_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
-    let name = field(draft, "name")?.to_owned();
+    let name = direct_name(draft)?;
     let typ = var_type(field(draft, "type")?)?;
     let horizontal = optional_axis(draft, "horizontal");
     let vertical = optional_axis(draft, "vertical");
@@ -234,6 +234,14 @@ fn build_direct_fill_content(draft: &HotspotDraft) -> Result<FillContent, String
         }),
         (None, Some(_)) => Err("vertical axis requires a horizontal axis".to_owned()),
     }
+}
+
+fn direct_name(draft: &HotspotDraft) -> Result<String, String> {
+    let name = field(draft, "name")?.trim();
+    if name.chars().count() != 1 {
+        return Err("direct variable name must be exactly one character".to_owned());
+    }
+    Ok(name.to_owned())
 }
 
 fn optional_axis<'a>(draft: &'a HotspotDraft, name: &str) -> Option<&'a str> {

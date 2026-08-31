@@ -471,6 +471,7 @@ pub struct AxisOptionProjectionDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InputSurfaceProjectionDto {
     pub name_helpers: Vec<String>,
+    pub name_max_chars: usize,
     pub primitive_types: Vec<String>,
     pub axis_options: Vec<AxisOptionProjectionDto>,
 }
