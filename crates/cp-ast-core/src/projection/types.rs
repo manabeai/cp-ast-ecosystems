@@ -164,6 +164,15 @@ pub struct ProjectedConstraints {
     pub items: Vec<ConstraintItem>,
     pub drafts: Vec<DraftConstraint>,
     pub completed: Vec<CompletedConstraint>,
+    pub sum_bound_targets: Vec<ExprCandidate>,
+    pub expression_operations: Vec<ExpressionOperationProjection>,
+}
+
+/// A supported operation for composing a numeric bound.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct ExpressionOperationProjection {
+    pub value: String,
+    pub label: String,
 }
 
 /// A stable display row for the Constraint pane.
@@ -179,6 +188,7 @@ pub struct ConstraintItem {
     pub draft_index: Option<usize>,
     pub completed_index: Option<usize>,
     pub edit: Option<ConstraintEditProjection>,
+    pub expression_variables: Vec<ExprCandidate>,
 }
 
 /// Structured edit state for a constraint row.
@@ -202,11 +212,16 @@ pub enum ConstraintEditProjection {
         constraint_id: Option<String>,
         slider: IntervalSliderProjection,
     },
+    SumBound {
+        upper: String,
+        constraint_id: Option<String>,
+    },
 }
 
 /// Discrete interval scale for a two-thumb constraint slider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IntervalSliderProjection {
+    pub enabled: bool,
     pub stops: Vec<IntervalStopProjection>,
     pub lower_index: usize,
     pub upper_index: usize,

@@ -526,6 +526,10 @@ pub struct ProjectedConstraintsDto {
     pub items: Vec<ConstraintItemDto>,
     pub drafts: Vec<DraftConstraintDto>,
     pub completed: Vec<CompletedConstraintDto>,
+    #[serde(default)]
+    pub sum_bound_targets: Vec<ExprCandidateDto>,
+    #[serde(default)]
+    pub expression_operations: Vec<cp_ast_core::projection::ExpressionOperationProjection>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -540,6 +544,8 @@ pub struct ConstraintItemDto {
     pub draft_index: Option<usize>,
     pub completed_index: Option<usize>,
     pub edit: Option<ConstraintEditProjectionDto>,
+    #[serde(default)]
+    pub expression_variables: Vec<ExprCandidateDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -562,10 +568,15 @@ pub enum ConstraintEditProjectionDto {
         constraint_id: Option<String>,
         slider: IntervalSliderProjectionDto,
     },
+    SumBound {
+        upper: String,
+        constraint_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntervalSliderProjectionDto {
+    pub enabled: bool,
     pub stops: Vec<IntervalStopProjectionDto>,
     pub lower_index: usize,
     pub upper_index: usize,

@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use super::api::ProjectionAPI;
 use super::input_format::project_input_format;
 use super::projection_impl::{axis_options, make_label, node_edit_projection};
+use super::types::ExpressionOperationProjection;
 use super::types::{
     CandidateField, CharSetChoiceProjection, CompletedConstraint, ConstraintEditProjection,
     ConstraintItem, ConstraintItemStatus, DraftConstraint, ExprCandidate, FullProjection,
@@ -15,6 +16,7 @@ use super::types::{
     HotspotActionKind, HotspotDirection, InputSurfaceProjection, IntervalSliderProjection,
     IntervalStopProjection, ProjectedConstraints, ProjectedNode, StructureLine,
 };
+use crate::constraint::expression::format_expression;
 use crate::constraint::{Constraint, ExpectedType, Expression};
 use crate::operation::AstEngine;
 use crate::structure::{NodeId, NodeKind, Reference};
@@ -604,13 +606,33 @@ fn generate_constraints(engine: &AstEngine) -> ProjectedConstraints {
             draft_index: None,
             completed_index: Some(row.constraint.index),
             edit: row.edit.clone(),
+            expression_variables: Vec::new(),
         });
     }
 
+    for item in &mut items {
+        item.expression_variables = constraint_expression_candidates(engine, Some(item.target_id));
+    }
     ProjectedConstraints {
         items,
         drafts,
         completed,
+        sum_bound_targets: constraint_expression_candidates(engine, None),
+        expression_operations: [
+            ("add", "+"),
+            ("subtract", "−"),
+            ("multiply", "×"),
+            ("divide", "÷"),
+            ("power", "xʸ"),
+            ("min", "min"),
+            ("max", "max"),
+        ]
+        .into_iter()
+        .map(|(value, label)| ExpressionOperationProjection {
+            value: value.to_owned(),
+            label: label.to_owned(),
+        })
+        .collect(),
     }
 }
 
@@ -643,6 +665,7 @@ fn push_constraint_slot(
             draft_index: None,
             completed_index: Some(completed.index),
             edit: row.edit.clone(),
+            expression_variables: Vec::new(),
         });
         return;
     }
@@ -666,6 +689,7 @@ fn push_constraint_slot(
         draft_index: Some(draft.index),
         completed_index: None,
         edit: draft_constraint_edit(template),
+        expression_variables: Vec::new(),
     });
 }
 
@@ -721,6 +745,10 @@ fn constraint_edit_projection(
                 &format_expr_with_names(max, engine),
             ),
         }),
+        Constraint::SumBound { upper, .. } => Some(ConstraintEditProjection::SumBound {
+            upper: format_expr_with_names(upper, engine),
+            constraint_id,
+        }),
         _ => None,
     }
 }
@@ -761,6 +789,8 @@ fn interval_slider(lower: &str, upper: &str) -> IntervalSliderProjection {
         .position(|(value, _)| *value == upper)
         .unwrap_or(10);
     IntervalSliderProjection {
+        enabled: (lower.is_empty() || lower.parse::<i64>().is_ok())
+            && (upper.is_empty() || upper.parse::<i64>().is_ok()),
         stops,
         lower_index,
         upper_index,
@@ -857,6 +887,81 @@ fn collect_available_vars(engine: &AstEngine) -> Vec<ExprCandidate> {
     vars
 }
 
+/// Scalar numeric references accepted by bound editors. Collections and the
+/// constraint's own target cannot stand for a numeric bound.
+#[must_use]
+pub fn constraint_expression_candidates(
+    engine: &AstEngine,
+    target: Option<NodeId>,
+) -> Vec<ExprCandidate> {
+    let graph = crate::sample::DependencyGraph::build(engine);
+    let scopes = expression_scopes(engine);
+    collect_available_vars(engine)
+        .into_iter()
+        .filter(|candidate| {
+            candidate.value_type == "number"
+                && candidate.node_kind == "scalar"
+                && Some(candidate.node_id) != target
+                && target.is_none_or(|target| {
+                    let candidate_scope = scopes
+                        .get(&candidate.node_id)
+                        .map_or(&[][..], Vec::as_slice);
+                    let target_scope = scopes.get(&target).map_or(&[][..], Vec::as_slice);
+                    target_scope.starts_with(candidate_scope)
+                        && !depends_on(&graph, candidate.node_id, target)
+                })
+        })
+        .collect()
+}
+
+fn depends_on(graph: &crate::sample::DependencyGraph, node: NodeId, target: NodeId) -> bool {
+    let mut pending = vec![node];
+    let mut seen = HashSet::new();
+    while let Some(node) = pending.pop() {
+        if node == target {
+            return true;
+        }
+        if seen.insert(node) {
+            pending.extend(graph.dependencies_of(node));
+        }
+    }
+    false
+}
+
+fn expression_scopes(
+    engine: &AstEngine,
+) -> std::collections::HashMap<NodeId, Vec<(NodeId, usize)>> {
+    let mut scopes = std::collections::HashMap::new();
+    let mut pending = vec![(engine.structure.root(), Vec::new())];
+    while let Some((id, scope)) = pending.pop() {
+        if scopes.contains_key(&id) {
+            continue;
+        }
+        scopes.insert(id, scope.clone());
+        if let Some(node) = engine.structure.get(id) {
+            if let NodeKind::Choice { variants, .. } = node.kind() {
+                for (index, (_, children)) in variants.iter().enumerate() {
+                    let mut branch = scope.clone();
+                    branch.push((id, index));
+                    pending.extend(children.iter().map(|child| (*child, branch.clone())));
+                }
+            } else {
+                let mut scope = scope;
+                if matches!(node.kind(), NodeKind::Repeat { .. }) {
+                    scope.push((id, 0));
+                }
+                pending.extend(
+                    engine
+                        .children(id)
+                        .into_iter()
+                        .map(|entry| (entry.child, scope.clone())),
+                );
+            }
+        }
+    }
+    scopes
+}
+
 // ---------------------------------------------------------------------------
 // Display helpers
 // ---------------------------------------------------------------------------
@@ -871,9 +976,9 @@ fn format_constraint_display(constraint: &Constraint, engine: &AstEngine) -> Str
             let name = ref_to_name(target, engine);
             format!(
                 "{} ≤ {} ≤ {}",
-                format_expr_simple(lower),
+                format_expr_with_names(lower, engine),
                 name,
-                format_expr_simple(upper)
+                format_expr_with_names(upper, engine)
             )
         }
         Constraint::TypeDecl { target, expected } => {
@@ -888,7 +993,7 @@ fn format_constraint_display(constraint: &Constraint, engine: &AstEngine) -> Str
         Constraint::Property { tag, .. } => format!("{tag:?}"),
         Constraint::SumBound { variable, upper } => {
             let name = ref_to_name(variable, engine);
-            format!("Σ{} ≤ {}", name, format_expr_simple(upper))
+            format!("Σ{} ≤ {}", name, format_expr_with_names(upper, engine))
         }
         Constraint::CharSet { target, charset } => {
             let name = ref_to_name(target, engine);
@@ -918,8 +1023,8 @@ fn format_constraint_display(constraint: &Constraint, engine: &AstEngine) -> Str
             let name = ref_to_name(target, engine);
             format!(
                 "{} ≤ len({name}) ≤ {}",
-                format_expr_simple(min),
-                format_expr_simple(max)
+                format_expr_with_names(min, engine),
+                format_expr_with_names(max, engine)
             )
         }
         Constraint::RenderHint { hint, .. } => format!("hint: {hint:?}"),
@@ -979,36 +1084,5 @@ fn format_expr_simple(expr: &Expression) -> String {
 }
 
 fn format_expr_with_names(expr: &Expression, engine: &AstEngine) -> String {
-    match expr {
-        Expression::Lit(n) => n.to_string(),
-        Expression::Var(r) => ref_to_name(r, engine),
-        Expression::BinOp { op, lhs, rhs } => {
-            let symbol = match op {
-                crate::constraint::ArithOp::Add => "+",
-                crate::constraint::ArithOp::Sub => "-",
-                crate::constraint::ArithOp::Mul => "*",
-                crate::constraint::ArithOp::Div => "/",
-            };
-            format!(
-                "{}{}{}",
-                format_expr_with_names(lhs, engine),
-                symbol,
-                format_expr_with_names(rhs, engine)
-            )
-        }
-        Expression::Pow { base, exp } => {
-            format!(
-                "{}^{}",
-                format_expr_with_names(base, engine),
-                format_expr_with_names(exp, engine)
-            )
-        }
-        Expression::FnCall { name, args } => {
-            let arg_strs: Vec<_> = args
-                .iter()
-                .map(|arg| format_expr_with_names(arg, engine))
-                .collect();
-            format!("{}({})", name.as_str(), arg_strs.join(","))
-        }
-    }
+    format_expression(expr, &|reference| ref_to_name(reference, engine))
 }

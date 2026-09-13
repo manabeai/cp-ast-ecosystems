@@ -211,6 +211,12 @@ fn hotspot_direction_str(d: HotspotDirection) -> String {
 
 fn projected_constraints_to_dto(pc: &ProjectedConstraints) -> ProjectedConstraintsDto {
     ProjectedConstraintsDto {
+        sum_bound_targets: pc
+            .sum_bound_targets
+            .iter()
+            .map(expr_candidate_to_dto)
+            .collect(),
+        expression_operations: pc.expression_operations.clone(),
         items: pc.items.iter().map(constraint_item_to_dto).collect(),
         drafts: pc.drafts.iter().map(draft_constraint_to_dto).collect(),
         completed: pc
@@ -223,6 +229,11 @@ fn projected_constraints_to_dto(pc: &ProjectedConstraints) -> ProjectedConstrain
 
 fn constraint_item_to_dto(item: &ConstraintItem) -> ConstraintItemDto {
     ConstraintItemDto {
+        expression_variables: item
+            .expression_variables
+            .iter()
+            .map(expr_candidate_to_dto)
+            .collect(),
         index: item.index,
         status: match item.status {
             ConstraintItemStatus::Draft => "draft",
@@ -242,6 +253,13 @@ fn constraint_item_to_dto(item: &ConstraintItem) -> ConstraintItemDto {
 
 fn constraint_edit_to_dto(edit: &ConstraintEditProjection) -> ConstraintEditProjectionDto {
     match edit {
+        ConstraintEditProjection::SumBound {
+            upper,
+            constraint_id,
+        } => ConstraintEditProjectionDto::SumBound {
+            upper: upper.clone(),
+            constraint_id: constraint_id.clone(),
+        },
         ConstraintEditProjection::Range {
             lower,
             upper,
@@ -278,6 +296,7 @@ fn constraint_edit_to_dto(edit: &ConstraintEditProjection) -> ConstraintEditProj
 
 fn slider_to_dto(slider: &IntervalSliderProjection) -> IntervalSliderProjectionDto {
     IntervalSliderProjectionDto {
+        enabled: slider.enabled,
         stops: slider
             .stops
             .iter()

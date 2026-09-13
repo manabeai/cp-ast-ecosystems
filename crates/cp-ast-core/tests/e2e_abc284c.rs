@@ -209,15 +209,17 @@ fn e2e_abc284c_full_pipeline() {
         "Should show N constraint, got: {constraint_text}"
     );
 
-    // ── Step 5: Generation with unresolved expression ──────────────────
-    // The upper bound "N*(N-1)/2" is stored as an Unresolved name (the expression
-    // parser doesn't yet support complex expressions). The new Result-based API
-    // correctly reports this as an error instead of silently defaulting.
-    let result = generate(&engine, 0);
-    assert!(
-        result.is_err(),
-        "generate() should fail with unresolved expression in constraint"
-    );
+    // Parenthesized bounds survive parsing and drive sample generation.
+    for seed in 0..10 {
+        let sample = generate(&engine, seed).unwrap();
+        let SampleValue::Int(n) = sample.values[&n_id] else {
+            panic!("N must be an integer")
+        };
+        let SampleValue::Int(m) = sample.values[&m_id] else {
+            panic!("M must be an integer")
+        };
+        assert!((0..=n * (n - 1) / 2).contains(&m));
+    }
 }
 
 // ---------------------------------------------------------------------------

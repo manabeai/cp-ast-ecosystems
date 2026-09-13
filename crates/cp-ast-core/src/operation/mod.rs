@@ -6,6 +6,8 @@
 
 /// User-facing edit actions.
 pub mod action;
+/// Validated numeric constraint drafts and expression composition.
+pub mod constraint_edit;
 mod constraint_ops;
 /// Build domain actions from UI draft edits.
 pub mod draft_action;

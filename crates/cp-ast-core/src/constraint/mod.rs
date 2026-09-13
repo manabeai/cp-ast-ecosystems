@@ -17,6 +17,7 @@ pub mod constraint_set;
 pub mod expected_type;
 /// Arithmetic expressions used by constraints.
 pub mod expression;
+mod expression_syntax;
 /// Constraint helper enums.
 pub mod types;
 

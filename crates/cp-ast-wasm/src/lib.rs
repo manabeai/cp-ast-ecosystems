@@ -228,18 +228,40 @@ pub fn build_hotspot_action_from_draft(draft_json: &str) -> Result<String, JsErr
 ///
 /// Returns `JsError` if the draft is invalid or cannot be serialized.
 #[wasm_bindgen]
-pub fn build_constraint_actions_from_draft(draft_json: &str) -> Result<String, JsError> {
+pub fn build_constraint_actions_from_draft(
+    draft_json: &str,
+    document_json: Option<String>,
+) -> Result<String, JsError> {
     let dto: ConstraintDraftDto =
         serde_json::from_str(draft_json).map_err(|e| JsError::new(&e.to_string()))?;
     let draft = dto.try_into_core()?;
-    let actions =
-        draft_action::build_constraint_actions_from_draft(&draft).map_err(|e| JsError::new(&e))?;
+    let actions = if let Some(document) = document_json {
+        let engine = deserialize(&document)?;
+        cp_ast_core::operation::constraint_edit::build_validated_constraint_actions(&engine, &draft)
+    } else {
+        draft_action::build_constraint_actions_from_draft(&draft)
+    }
+    .map_err(|e| JsError::new(&e))?;
     let action_jsons = actions
         .iter()
         .map(cp_ast_json::serialize_action)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| JsError::new(&e.to_string()))?;
     serde_json::to_string(&action_jsons).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Compose a bound expression in Rust, retaining precedence and parentheses.
+///
+/// # Errors
+/// Returns a diagnostic when the expression or operation is invalid.
+#[wasm_bindgen]
+pub fn compose_constraint_expression(
+    base: &str,
+    operation: &str,
+    operand: &str,
+) -> Result<String, JsError> {
+    cp_ast_core::operation::constraint_edit::compose_constraint_expression(base, operation, operand)
+        .map_err(|e| JsError::new(&e))
 }
 
 /// Builds a replace-node domain action JSON from a node edit draft JSON.
