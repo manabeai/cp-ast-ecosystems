@@ -170,6 +170,7 @@ pub fn build_replace_action_from_draft(draft: &NodeReplacementDraft) -> Result<A
 
 fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
     match draft.candidate.as_str() {
+        "direct" => build_direct_fill_content(draft),
         "scalar" => Ok(FillContent::Scalar {
             name: field(draft, "name")?.to_owned(),
             typ: var_type(field(draft, "type")?)?,
@@ -178,6 +179,12 @@ fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
             name: field(draft, "name")?.to_owned(),
             element_type: var_type(field(draft, "type")?)?,
             length: length_spec(field(draft, "length")?, &draft.variables),
+        }),
+        "matrix" => Ok(FillContent::Grid {
+            name: field(draft, "name")?.to_owned(),
+            rows: length_spec(field(draft, "rows")?, &draft.variables),
+            cols: length_spec(field(draft, "cols")?, &draft.variables),
+            cell_type: var_type(field(draft, "type")?)?,
         }),
         "repeat" => Ok(FillContent::Repeat {
             count: length_spec(field(draft, "count")?, &draft.variables),
@@ -206,6 +213,46 @@ fn build_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
     }
 }
 
+fn build_direct_fill_content(draft: &HotspotDraft) -> Result<FillContent, String> {
+    let name = direct_name(draft)?;
+    let typ = var_type(field(draft, "type")?)?;
+    let horizontal = optional_axis(draft, "horizontal");
+    let vertical = optional_axis(draft, "vertical");
+
+    match (horizontal, vertical) {
+        (None, None) => Ok(FillContent::Scalar { name, typ }),
+        (Some(length), None) => Ok(FillContent::Array {
+            name,
+            element_type: typ,
+            length: length_spec(length, &draft.variables),
+        }),
+        (Some(cols), Some(rows)) => Ok(FillContent::Grid {
+            name,
+            rows: length_spec(rows, &draft.variables),
+            cols: length_spec(cols, &draft.variables),
+            cell_type: typ,
+        }),
+        (None, Some(_)) => Err("vertical axis requires a horizontal axis".to_owned()),
+    }
+}
+
+fn direct_name(draft: &HotspotDraft) -> Result<String, String> {
+    let name = field(draft, "name")?.trim();
+    if name.chars().count() != 1 {
+        return Err("direct variable name must be exactly one character".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
+fn optional_axis<'a>(draft: &'a HotspotDraft, name: &str) -> Option<&'a str> {
+    draft
+        .fields
+        .get(name)
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "none")
+}
+
 fn field<'a>(draft: &'a HotspotDraft, name: &str) -> Result<&'a str, String> {
     draft
         .fields
@@ -224,8 +271,8 @@ fn required_option<'a>(value: Option<&'a String>, name: &str) -> Result<&'a str,
 
 fn var_type(value: &str) -> Result<VarType, String> {
     match value {
-        "number" | "Int" => Ok(VarType::Int),
-        "string" | "Str" => Ok(VarType::Str),
+        "number" | "Number" | "Int" => Ok(VarType::Int),
+        "string" | "String" | "Str" => Ok(VarType::Str),
         "char" | "Char" => Ok(VarType::Char),
         other => Err(format!("unsupported variable type: {other}")),
     }

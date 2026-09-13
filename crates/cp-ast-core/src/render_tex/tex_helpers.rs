@@ -16,8 +16,13 @@ pub fn expression_to_tex(
         Expression::Lit(n) => lit_to_tex(*n),
         Expression::Var(reference) => reference_to_tex(engine, reference, warnings),
         Expression::BinOp { op, lhs, rhs } => {
-            let lhs_str = expression_to_tex(engine, lhs, warnings);
-            let rhs_str = expression_to_tex(engine, rhs, warnings);
+            let level = if matches!(op, ArithOp::Add | ArithOp::Sub) {
+                1
+            } else {
+                2
+            };
+            let lhs_str = grouped_expression_to_tex(engine, lhs, level, warnings);
+            let rhs_str = grouped_expression_to_tex(engine, rhs, level + 1, warnings);
             let op_str = match op {
                 ArithOp::Add => " + ",
                 ArithOp::Sub => " - ",
@@ -27,7 +32,7 @@ pub fn expression_to_tex(
             format!("{lhs_str}{op_str}{rhs_str}")
         }
         Expression::Pow { base, exp } => {
-            let base_str = expression_to_tex(engine, base, warnings);
+            let base_str = grouped_expression_to_tex(engine, base, 5, warnings);
             let exp_str = expression_to_tex(engine, exp, warnings);
             format!("{base_str}^{{{exp_str}}}")
         }
@@ -47,10 +52,40 @@ pub fn expression_to_tex(
     }
 }
 
+fn grouped_expression_to_tex(
+    engine: &AstEngine,
+    expr: &Expression,
+    minimum: u8,
+    warnings: &mut Vec<TexWarning>,
+) -> String {
+    let text = expression_to_tex(engine, expr, warnings);
+    let precedence = match expr {
+        Expression::BinOp {
+            op: ArithOp::Add | ArithOp::Sub,
+            ..
+        } => 1,
+        Expression::BinOp { .. } => 2,
+        // Scientific notation is a product/power even though its AST is a literal.
+        Expression::Lit(_) if text.contains("\\times") => 2,
+        Expression::Lit(n) if *n < 0 => 3,
+        Expression::Lit(_) if text.contains('^') => 4,
+        Expression::Pow { .. } => 4,
+        _ => 5,
+    };
+    if precedence < minimum {
+        format!("\\left({text}\\right)")
+    } else {
+        text
+    }
+}
+
 /// Convert a literal integer to TeX, auto-decomposing large numbers.
 fn lit_to_tex(n: i64) -> String {
     if n < 0 {
-        let pos = lit_to_tex(-n);
+        let Some(magnitude) = n.checked_neg() else {
+            return n.to_string();
+        };
+        let pos = lit_to_tex(magnitude);
         return format!("-{pos}");
     }
     if let Some(tex) = decompose_large_number(n) {

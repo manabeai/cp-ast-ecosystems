@@ -14,6 +14,8 @@ fn empty_engine_has_below_hotspot() {
         "Empty engine should have a below hotspot"
     );
     assert_eq!(proj.hotspots[0].direction, HotspotDirection::Below);
+    assert!(!proj.generation.can_generate);
+    assert_eq!(proj.generation.blockers[0].kind, "empty_input");
 }
 
 #[test]
@@ -260,6 +262,187 @@ fn projected_node_contains_edit_metadata_without_parsing_label() {
     assert_eq!(edit.name, "A");
     assert_eq!(edit.value_type, "number");
     assert_eq!(edit.length_expr.as_deref(), Some("N"));
+}
+
+#[test]
+fn direct_input_surface_projects_clickable_competitive_programming_notation() {
+    let mut engine = AstEngine::new();
+    let root = engine.structure.root();
+    engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Scalar {
+                name: "N".to_owned(),
+                typ: VarType::Int,
+            },
+        })
+        .unwrap();
+    let n = engine
+        .structure
+        .iter()
+        .find(|node| matches!(node.kind(), NodeKind::Scalar { name } if name.as_str() == "N"))
+        .unwrap()
+        .id();
+    engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Array {
+                name: "A".to_owned(),
+                element_type: VarType::Int,
+                length: LengthSpec::RefVar(n),
+            },
+        })
+        .unwrap();
+
+    let projection = cp_ast_core::projection::project_full(&engine);
+    assert_eq!(projection.input_format.lines.len(), 2);
+    assert!(
+        projection.input_format.lines[0]
+            .tex
+            .contains("\\htmlData{node-id=")
+    );
+    assert!(projection.input_format.lines[0].tex.contains('N'));
+    assert!(projection.input_format.lines[1].tex.contains("A_1"));
+    assert!(projection.input_format.lines[1].tex.contains("A_{N}"));
+}
+
+#[test]
+fn node_edit_projection_exposes_cartesian_axes_and_remove_route() {
+    let mut engine = AstEngine::new();
+    let root = engine.structure.root();
+    let n = *engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Scalar {
+                name: "N".to_owned(),
+                typ: VarType::Int,
+            },
+        })
+        .unwrap()
+        .created_nodes
+        .last()
+        .unwrap();
+
+    let projection = cp_ast_core::projection::project_full(&engine);
+    let edit = projection
+        .nodes
+        .iter()
+        .find(|node| node.id == n)
+        .unwrap()
+        .edit
+        .as_ref()
+        .unwrap();
+    assert_eq!(edit.base_type, "number");
+    assert_eq!(edit.horizontal.mode, "none");
+    assert_eq!(edit.vertical.mode, "none");
+    let remove = edit.remove.as_ref().unwrap();
+    assert_eq!(remove.parent_id, root);
+    assert_eq!(remove.slot_name, "children");
+    assert_eq!(remove.child_id, n);
+    assert!(edit.horizontal.options.is_empty());
+}
+
+#[test]
+fn direct_input_surface_projects_axis_options_and_generation_recovery_targets() {
+    let mut engine = AstEngine::new();
+    let root = engine.structure.root();
+    let n = *engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Scalar {
+                name: "N".to_owned(),
+                typ: VarType::Int,
+            },
+        })
+        .unwrap()
+        .created_nodes
+        .last()
+        .unwrap();
+
+    let projection = cp_ast_core::projection::project_full(&engine);
+    assert_eq!(projection.input_surface.name_max_chars, 1);
+    assert!(
+        projection
+            .input_surface
+            .axis_options
+            .iter()
+            .any(|option| option.value == "N" && option.node_id == n)
+    );
+    assert!(!projection.generation.can_generate);
+    let blocker = projection
+        .generation
+        .blockers
+        .iter()
+        .find(|blocker| blocker.kind == "constraints")
+        .unwrap();
+    assert_eq!(blocker.count, 1);
+    assert_eq!(blocker.target_ids, vec![n]);
+    assert_eq!(blocker.target_names, vec!["N"]);
+}
+
+#[test]
+fn typed_constraint_projection_supplies_slider_stops_and_charset_choices() {
+    let mut engine = AstEngine::new();
+    let root = engine.structure.root();
+    engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Scalar {
+                name: "N".to_owned(),
+                typ: VarType::Int,
+            },
+        })
+        .unwrap();
+    engine
+        .apply(&Action::AddSlotElement {
+            parent: root,
+            slot_name: "children".to_owned(),
+            element: FillContent::Scalar {
+                name: "S".to_owned(),
+                typ: VarType::Str,
+            },
+        })
+        .unwrap();
+
+    let projection = cp_ast_core::projection::project_full(&engine);
+    let range = projection
+        .constraints
+        .items
+        .iter()
+        .find_map(|item| match item.edit.as_ref() {
+            Some(cp_ast_core::projection::types::ConstraintEditProjection::Range {
+                slider,
+                ..
+            }) => Some(slider),
+            _ => None,
+        })
+        .unwrap();
+    assert!(range.stops.iter().any(|stop| stop.value == "1"));
+    assert!(range.stops.iter().any(|stop| stop.value == "1000000000"));
+
+    let charset = projection
+        .constraints
+        .items
+        .iter()
+        .find_map(|item| match item.edit.as_ref() {
+            Some(cp_ast_core::projection::types::ConstraintEditProjection::CharSet {
+                choices,
+                ..
+            }) if item.target_name == "S" => Some(choices),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        charset
+            .iter()
+            .any(|choice| choice.value == "Digit" && choice.preview == "0–9")
+    );
+    assert!(charset.iter().any(|choice| choice.value == "Custom"));
 }
 
 #[test]

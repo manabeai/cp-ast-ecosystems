@@ -18,9 +18,46 @@ pub struct NodeEditProjection {
     pub kind: String,
     pub name: String,
     pub value_type: String,
+    pub base_type: String,
     pub length_expr: Option<String>,
     pub allowed_kinds: Vec<String>,
     pub allowed_types: Vec<String>,
+    pub horizontal: AxisEditProjection,
+    pub vertical: AxisEditProjection,
+    pub remove: Option<RemoveNodeProjection>,
+}
+
+/// One repeat axis in the primitive × horizontal × vertical editor model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AxisEditProjection {
+    pub mode: String,
+    pub length_expr: Option<String>,
+    pub options: Vec<AxisOptionProjection>,
+}
+
+/// One legal scalar variable reference for a repeat axis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AxisOptionProjection {
+    pub value: String,
+    pub label: String,
+    pub node_id: NodeId,
+}
+
+/// Domain-projected options shared by direct primitive × axis editors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InputSurfaceProjection {
+    pub name_helpers: Vec<String>,
+    pub name_max_chars: usize,
+    pub primitive_types: Vec<String>,
+    pub axis_options: Vec<AxisOptionProjection>,
+}
+
+/// Declarative route for removing a node from its parent slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemoveNodeProjection {
+    pub parent_id: NodeId,
+    pub slot_name: String,
+    pub child_id: NodeId,
 }
 
 /// A named slot entry representing a child relationship.
@@ -73,12 +110,45 @@ pub struct CompletenessSummary {
 /// Rich projection of the entire AST for the editor UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FullProjection {
+    pub input_format: InputFormatProjection,
+    pub input_surface: InputSurfaceProjection,
     pub nodes: Vec<ProjectedNode>,
     pub structure_lines: Vec<StructureLine>,
     pub hotspots: Vec<Hotspot>,
     pub constraints: ProjectedConstraints,
     pub available_vars: Vec<ExprCandidate>,
     pub completeness: CompletenessSummary,
+    pub generation: GenerationProjection,
+}
+
+/// Whether the current document can generate and the exact recovery routes when it cannot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GenerationProjection {
+    pub can_generate: bool,
+    pub blockers: Vec<GenerationBlockerProjection>,
+}
+
+/// One grouped reason that blocks sample generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GenerationBlockerProjection {
+    pub kind: String,
+    pub count: usize,
+    pub target_ids: Vec<NodeId>,
+    pub target_names: Vec<String>,
+}
+
+/// Competitive-programming input notation projected as editable TeX rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InputFormatProjection {
+    pub lines: Vec<InputFormatLineProjection>,
+}
+
+/// One physical stdin row. TeX node fragments carry `data-node-id` annotations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InputFormatLineProjection {
+    pub depth: usize,
+    pub tex: String,
+    pub node_ids: Vec<NodeId>,
 }
 
 /// A display row in the Structure pane.
@@ -94,6 +164,15 @@ pub struct ProjectedConstraints {
     pub items: Vec<ConstraintItem>,
     pub drafts: Vec<DraftConstraint>,
     pub completed: Vec<CompletedConstraint>,
+    pub sum_bound_targets: Vec<ExprCandidate>,
+    pub expression_operations: Vec<ExpressionOperationProjection>,
+}
+
+/// A supported operation for composing a numeric bound.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct ExpressionOperationProjection {
+    pub value: String,
+    pub label: String,
 }
 
 /// A stable display row for the Constraint pane.
@@ -109,6 +188,7 @@ pub struct ConstraintItem {
     pub draft_index: Option<usize>,
     pub completed_index: Option<usize>,
     pub edit: Option<ConstraintEditProjection>,
+    pub expression_variables: Vec<ExprCandidate>,
 }
 
 /// Structured edit state for a constraint row.
@@ -119,16 +199,46 @@ pub enum ConstraintEditProjection {
         lower: String,
         upper: String,
         constraint_id: Option<String>,
+        slider: IntervalSliderProjection,
     },
     CharSet {
         charset: crate::constraint::CharSetSpec,
         constraint_id: Option<String>,
+        choices: Vec<CharSetChoiceProjection>,
     },
     StringLength {
         min: String,
         max: String,
         constraint_id: Option<String>,
+        slider: IntervalSliderProjection,
     },
+    SumBound {
+        upper: String,
+        constraint_id: Option<String>,
+    },
+}
+
+/// Discrete interval scale for a two-thumb constraint slider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IntervalSliderProjection {
+    pub enabled: bool,
+    pub stops: Vec<IntervalStopProjection>,
+    pub lower_index: usize,
+    pub upper_index: usize,
+}
+
+/// Exact value and compact visual label for one slider stop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IntervalStopProjection {
+    pub value: String,
+    pub label: String,
+}
+
+/// One semantic character-set option rendered as a compact glyph sample.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CharSetChoiceProjection {
+    pub value: String,
+    pub preview: String,
 }
 
 /// Whether a projected constraint row is still draft or already completed.

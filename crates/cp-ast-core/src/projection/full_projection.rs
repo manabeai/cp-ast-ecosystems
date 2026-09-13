@@ -6,13 +6,17 @@
 use std::collections::HashSet;
 
 use super::api::ProjectionAPI;
-use super::projection_impl::make_label;
+use super::input_format::project_input_format;
+use super::projection_impl::{axis_options, make_label, node_edit_projection};
+use super::types::ExpressionOperationProjection;
 use super::types::{
-    CandidateField, CompletedConstraint, ConstraintEditProjection, ConstraintItem,
-    ConstraintItemStatus, DraftConstraint, ExprCandidate, FullProjection, HoleCandidateDetail,
-    Hotspot, HotspotAction, HotspotActionKind, HotspotDirection, NodeEditProjection,
-    ProjectedConstraints, ProjectedNode, StructureLine,
+    CandidateField, CharSetChoiceProjection, CompletedConstraint, ConstraintEditProjection,
+    ConstraintItem, ConstraintItemStatus, DraftConstraint, ExprCandidate, FullProjection,
+    GenerationBlockerProjection, GenerationProjection, HoleCandidateDetail, Hotspot, HotspotAction,
+    HotspotActionKind, HotspotDirection, InputSurfaceProjection, IntervalSliderProjection,
+    IntervalStopProjection, ProjectedConstraints, ProjectedNode, StructureLine,
 };
+use crate::constraint::expression::format_expression;
 use crate::constraint::{Constraint, ExpectedType, Expression};
 use crate::operation::AstEngine;
 use crate::structure::{NodeId, NodeKind, Reference};
@@ -20,6 +24,7 @@ use crate::structure::{NodeId, NodeKind, Reference};
 const BELOW_CANDIDATES: &[&str] = &[
     "scalar",
     "array",
+    "matrix",
     "repeat",
     "grid-template",
     "edge-list",
@@ -28,25 +33,92 @@ const BELOW_CANDIDATES: &[&str] = &[
     "multi-testcase",
 ];
 
-const RIGHT_CANDIDATES: &[&str] = &["scalar", "array"];
+const RIGHT_CANDIDATES: &[&str] = &["scalar", "array", "matrix"];
 
 /// Produce the full UI projection from the current engine state.
 #[must_use]
 pub fn project_full(engine: &AstEngine) -> FullProjection {
+    let input_format = project_input_format(engine);
+    let input_surface = InputSurfaceProjection {
+        name_helpers: ["N", "M", "H", "W", "A", "B", "S", "T", "Q"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        name_max_chars: 1,
+        primitive_types: ["number", "string", "char"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        axis_options: axis_options(engine, None),
+    };
     let nodes = engine.nodes();
     let structure_lines = generate_structure_lines(engine);
     let completeness = engine.completeness();
     let hotspots = generate_hotspots(engine);
     let constraints = generate_constraints(engine);
     let available_vars = collect_available_vars(engine);
+    let generation = generation_projection(&nodes, &constraints, &available_vars);
 
     FullProjection {
+        input_format,
+        input_surface,
         nodes,
         structure_lines,
         hotspots,
         constraints,
         available_vars,
         completeness,
+        generation,
+    }
+}
+
+fn generation_projection(
+    nodes: &[ProjectedNode],
+    constraints: &ProjectedConstraints,
+    available_vars: &[ExprCandidate],
+) -> GenerationProjection {
+    let mut blockers = Vec::new();
+
+    if available_vars.is_empty() {
+        blockers.push(GenerationBlockerProjection {
+            kind: "empty_input".to_owned(),
+            count: 1,
+            target_ids: Vec::new(),
+            target_names: Vec::new(),
+        });
+    }
+
+    let holes = nodes.iter().filter(|node| node.is_hole).collect::<Vec<_>>();
+    if !holes.is_empty() {
+        blockers.push(GenerationBlockerProjection {
+            kind: "structure".to_owned(),
+            count: holes.len(),
+            target_ids: holes.iter().map(|node| node.id).collect(),
+            target_names: holes.iter().map(|node| node.label.clone()).collect(),
+        });
+    }
+
+    if !constraints.drafts.is_empty() {
+        let mut seen = HashSet::new();
+        let mut target_ids = Vec::new();
+        let mut target_names = Vec::new();
+        for draft in &constraints.drafts {
+            if seen.insert(draft.target_id) {
+                target_ids.push(draft.target_id);
+                target_names.push(draft.target_name.clone());
+            }
+        }
+        blockers.push(GenerationBlockerProjection {
+            kind: "constraints".to_owned(),
+            count: constraints.drafts.len(),
+            target_ids,
+            target_names,
+        });
+    }
+
+    GenerationProjection {
+        can_generate: blockers.is_empty(),
+        blockers,
     }
 }
 
@@ -197,6 +269,7 @@ fn candidate_label(candidate: &str) -> &'static str {
     match candidate {
         "scalar" => "Scalar",
         "array" => "Array",
+        "matrix" => "Matrix",
         "repeat" => "Repeat",
         "grid-template" => "Grid",
         "edge-list" => "Edge List",
@@ -211,6 +284,12 @@ fn candidate_fields(candidate: &str) -> Vec<CandidateField> {
     match candidate {
         "scalar" => vec![type_field(), name_field()],
         "array" => vec![type_field(), name_field(), length_field("length", "Length")],
+        "matrix" => vec![
+            type_field(),
+            name_field(),
+            length_field("rows", "Rows"),
+            length_field("cols", "Cols"),
+        ],
         "repeat" | "edge-list" => vec![count_field()],
         "grid-template" => vec![length_field("rows", "Rows"), length_field("cols", "Cols")],
         "weighted-edge-list" => vec![
@@ -233,7 +312,7 @@ fn candidate_fields(candidate: &str) -> Vec<CandidateField> {
 fn candidate_commit_on_ready(candidate: &str) -> bool {
     matches!(
         candidate,
-        "array" | "grid-template" | "query-list" | "multi-testcase"
+        "array" | "matrix" | "grid-template" | "query-list" | "multi-testcase"
     )
 }
 
@@ -374,38 +453,10 @@ fn projected_node(engine: &AstEngine, node_id: NodeId, depth: usize) -> Option<P
 }
 
 fn is_scalar_or_array(kind: &NodeKind) -> bool {
-    matches!(kind, NodeKind::Scalar { .. } | NodeKind::Array { .. })
-}
-
-fn node_edit_projection(engine: &AstEngine, node_id: NodeId) -> Option<NodeEditProjection> {
-    let node = engine.structure.get(node_id)?;
-    let value_type = expected_type(engine, node_id)
-        .map_or("number", |typ| match typ {
-            ExpectedType::Int => "number",
-            ExpectedType::Str => "string",
-            ExpectedType::Char => "char",
-        })
-        .to_owned();
-
-    match node.kind() {
-        NodeKind::Scalar { name } => Some(NodeEditProjection {
-            kind: "scalar".to_owned(),
-            name: name.as_str().to_owned(),
-            value_type,
-            length_expr: None,
-            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned()],
-            allowed_types: vec!["number".to_owned(), "char".to_owned(), "string".to_owned()],
-        }),
-        NodeKind::Array { name, length } => Some(NodeEditProjection {
-            kind: "array".to_owned(),
-            name: name.as_str().to_owned(),
-            value_type,
-            length_expr: Some(format_expr_with_names(length, engine)),
-            allowed_kinds: vec!["scalar".to_owned(), "array".to_owned()],
-            allowed_types: vec!["number".to_owned(), "char".to_owned(), "string".to_owned()],
-        }),
-        _ => None,
-    }
+    matches!(
+        kind,
+        NodeKind::Scalar { .. } | NodeKind::Array { .. } | NodeKind::Matrix { .. }
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -555,13 +606,33 @@ fn generate_constraints(engine: &AstEngine) -> ProjectedConstraints {
             draft_index: None,
             completed_index: Some(row.constraint.index),
             edit: row.edit.clone(),
+            expression_variables: Vec::new(),
         });
     }
 
+    for item in &mut items {
+        item.expression_variables = constraint_expression_candidates(engine, Some(item.target_id));
+    }
     ProjectedConstraints {
         items,
         drafts,
         completed,
+        sum_bound_targets: constraint_expression_candidates(engine, None),
+        expression_operations: [
+            ("add", "+"),
+            ("subtract", "−"),
+            ("multiply", "×"),
+            ("divide", "÷"),
+            ("power", "xʸ"),
+            ("min", "min"),
+            ("max", "max"),
+        ]
+        .into_iter()
+        .map(|(value, label)| ExpressionOperationProjection {
+            value: value.to_owned(),
+            label: label.to_owned(),
+        })
+        .collect(),
     }
 }
 
@@ -594,6 +665,7 @@ fn push_constraint_slot(
             draft_index: None,
             completed_index: Some(completed.index),
             edit: row.edit.clone(),
+            expression_variables: Vec::new(),
         });
         return;
     }
@@ -617,6 +689,7 @@ fn push_constraint_slot(
         draft_index: Some(draft.index),
         completed_index: None,
         edit: draft_constraint_edit(template),
+        expression_variables: Vec::new(),
     });
 }
 
@@ -626,15 +699,18 @@ fn draft_constraint_edit(template: &str) -> Option<ConstraintEditProjection> {
             lower: String::new(),
             upper: String::new(),
             constraint_id: None,
+            slider: interval_slider("", ""),
         }),
         "CharSet" => Some(ConstraintEditProjection::CharSet {
             charset: crate::constraint::CharSetSpec::LowerAlpha,
             constraint_id: None,
+            choices: charset_choices(),
         }),
         "StringLength" => Some(ConstraintEditProjection::StringLength {
             min: String::new(),
             max: String::new(),
             constraint_id: None,
+            slider: interval_slider("", ""),
         }),
         _ => None,
     }
@@ -650,18 +726,92 @@ fn constraint_edit_projection(
             lower: format_expr_with_names(lower, engine),
             upper: format_expr_with_names(upper, engine),
             constraint_id,
+            slider: interval_slider(
+                &format_expr_with_names(lower, engine),
+                &format_expr_with_names(upper, engine),
+            ),
         }),
         Constraint::CharSet { charset, .. } => Some(ConstraintEditProjection::CharSet {
             charset: charset.clone(),
             constraint_id,
+            choices: charset_choices(),
         }),
         Constraint::StringLength { min, max, .. } => Some(ConstraintEditProjection::StringLength {
             min: format_expr_with_names(min, engine),
             max: format_expr_with_names(max, engine),
             constraint_id,
+            slider: interval_slider(
+                &format_expr_with_names(min, engine),
+                &format_expr_with_names(max, engine),
+            ),
+        }),
+        Constraint::SumBound { upper, .. } => Some(ConstraintEditProjection::SumBound {
+            upper: format_expr_with_names(upper, engine),
+            constraint_id,
         }),
         _ => None,
     }
+}
+
+fn interval_slider(lower: &str, upper: &str) -> IntervalSliderProjection {
+    const STOPS: [(&str, &str); 17] = [
+        ("-1000000000", "−10⁹"),
+        ("-1000000", "−10⁶"),
+        ("-100000", "−10⁵"),
+        ("-1000", "−10³"),
+        ("-100", "−100"),
+        ("-10", "−10"),
+        ("-1", "−1"),
+        ("0", "0"),
+        ("1", "1"),
+        ("10", "10"),
+        ("100", "100"),
+        ("1000", "10³"),
+        ("10000", "10⁴"),
+        ("100000", "10⁵"),
+        ("1000000", "10⁶"),
+        ("100000000", "10⁸"),
+        ("1000000000", "10⁹"),
+    ];
+    let stops = STOPS
+        .iter()
+        .map(|(value, label)| IntervalStopProjection {
+            value: (*value).to_owned(),
+            label: (*label).to_owned(),
+        })
+        .collect::<Vec<_>>();
+    let lower_index = STOPS
+        .iter()
+        .position(|(value, _)| *value == lower)
+        .unwrap_or(8);
+    let upper_index = STOPS
+        .iter()
+        .position(|(value, _)| *value == upper)
+        .unwrap_or(10);
+    IntervalSliderProjection {
+        enabled: (lower.is_empty() || lower.parse::<i64>().is_ok())
+            && (upper.is_empty() || upper.parse::<i64>().is_ok()),
+        stops,
+        lower_index,
+        upper_index,
+    }
+}
+
+fn charset_choices() -> Vec<CharSetChoiceProjection> {
+    [
+        ("LowerAlpha", "a–z"),
+        ("UpperAlpha", "A–Z"),
+        ("Alpha", "a–z A–Z"),
+        ("Digit", "0–9"),
+        ("AlphaNumeric", "a–z A–Z 0–9"),
+        ("Custom", "+"),
+    ]
+    .into_iter()
+    .map(|(value, preview)| CharSetChoiceProjection {
+        value: value.to_owned(),
+        preview: preview.to_owned(),
+    })
+    .collect()
 }
 
 fn expected_type(engine: &AstEngine, node_id: NodeId) -> Option<ExpectedType> {
@@ -737,6 +887,81 @@ fn collect_available_vars(engine: &AstEngine) -> Vec<ExprCandidate> {
     vars
 }
 
+/// Scalar numeric references accepted by bound editors. Collections and the
+/// constraint's own target cannot stand for a numeric bound.
+#[must_use]
+pub fn constraint_expression_candidates(
+    engine: &AstEngine,
+    target: Option<NodeId>,
+) -> Vec<ExprCandidate> {
+    let graph = crate::sample::DependencyGraph::build(engine);
+    let scopes = expression_scopes(engine);
+    collect_available_vars(engine)
+        .into_iter()
+        .filter(|candidate| {
+            candidate.value_type == "number"
+                && candidate.node_kind == "scalar"
+                && Some(candidate.node_id) != target
+                && target.is_none_or(|target| {
+                    let candidate_scope = scopes
+                        .get(&candidate.node_id)
+                        .map_or(&[][..], Vec::as_slice);
+                    let target_scope = scopes.get(&target).map_or(&[][..], Vec::as_slice);
+                    target_scope.starts_with(candidate_scope)
+                        && !depends_on(&graph, candidate.node_id, target)
+                })
+        })
+        .collect()
+}
+
+fn depends_on(graph: &crate::sample::DependencyGraph, node: NodeId, target: NodeId) -> bool {
+    let mut pending = vec![node];
+    let mut seen = HashSet::new();
+    while let Some(node) = pending.pop() {
+        if node == target {
+            return true;
+        }
+        if seen.insert(node) {
+            pending.extend(graph.dependencies_of(node));
+        }
+    }
+    false
+}
+
+fn expression_scopes(
+    engine: &AstEngine,
+) -> std::collections::HashMap<NodeId, Vec<(NodeId, usize)>> {
+    let mut scopes = std::collections::HashMap::new();
+    let mut pending = vec![(engine.structure.root(), Vec::new())];
+    while let Some((id, scope)) = pending.pop() {
+        if scopes.contains_key(&id) {
+            continue;
+        }
+        scopes.insert(id, scope.clone());
+        if let Some(node) = engine.structure.get(id) {
+            if let NodeKind::Choice { variants, .. } = node.kind() {
+                for (index, (_, children)) in variants.iter().enumerate() {
+                    let mut branch = scope.clone();
+                    branch.push((id, index));
+                    pending.extend(children.iter().map(|child| (*child, branch.clone())));
+                }
+            } else {
+                let mut scope = scope;
+                if matches!(node.kind(), NodeKind::Repeat { .. }) {
+                    scope.push((id, 0));
+                }
+                pending.extend(
+                    engine
+                        .children(id)
+                        .into_iter()
+                        .map(|entry| (entry.child, scope.clone())),
+                );
+            }
+        }
+    }
+    scopes
+}
+
 // ---------------------------------------------------------------------------
 // Display helpers
 // ---------------------------------------------------------------------------
@@ -751,9 +976,9 @@ fn format_constraint_display(constraint: &Constraint, engine: &AstEngine) -> Str
             let name = ref_to_name(target, engine);
             format!(
                 "{} ≤ {} ≤ {}",
-                format_expr_simple(lower),
+                format_expr_with_names(lower, engine),
                 name,
-                format_expr_simple(upper)
+                format_expr_with_names(upper, engine)
             )
         }
         Constraint::TypeDecl { target, expected } => {
@@ -768,7 +993,7 @@ fn format_constraint_display(constraint: &Constraint, engine: &AstEngine) -> Str
         Constraint::Property { tag, .. } => format!("{tag:?}"),
         Constraint::SumBound { variable, upper } => {
             let name = ref_to_name(variable, engine);
-            format!("Σ{} ≤ {}", name, format_expr_simple(upper))
+            format!("Σ{} ≤ {}", name, format_expr_with_names(upper, engine))
         }
         Constraint::CharSet { target, charset } => {
             let name = ref_to_name(target, engine);
@@ -798,8 +1023,8 @@ fn format_constraint_display(constraint: &Constraint, engine: &AstEngine) -> Str
             let name = ref_to_name(target, engine);
             format!(
                 "{} ≤ len({name}) ≤ {}",
-                format_expr_simple(min),
-                format_expr_simple(max)
+                format_expr_with_names(min, engine),
+                format_expr_with_names(max, engine)
             )
         }
         Constraint::RenderHint { hint, .. } => format!("hint: {hint:?}"),
@@ -859,36 +1084,5 @@ fn format_expr_simple(expr: &Expression) -> String {
 }
 
 fn format_expr_with_names(expr: &Expression, engine: &AstEngine) -> String {
-    match expr {
-        Expression::Lit(n) => n.to_string(),
-        Expression::Var(r) => ref_to_name(r, engine),
-        Expression::BinOp { op, lhs, rhs } => {
-            let symbol = match op {
-                crate::constraint::ArithOp::Add => "+",
-                crate::constraint::ArithOp::Sub => "-",
-                crate::constraint::ArithOp::Mul => "*",
-                crate::constraint::ArithOp::Div => "/",
-            };
-            format!(
-                "{}{}{}",
-                format_expr_with_names(lhs, engine),
-                symbol,
-                format_expr_with_names(rhs, engine)
-            )
-        }
-        Expression::Pow { base, exp } => {
-            format!(
-                "{}^{}",
-                format_expr_with_names(base, engine),
-                format_expr_with_names(exp, engine)
-            )
-        }
-        Expression::FnCall { name, args } => {
-            let arg_strs: Vec<_> = args
-                .iter()
-                .map(|arg| format_expr_with_names(arg, engine))
-                .collect();
-            format!("{}({})", name.as_str(), arg_strs.join(","))
-        }
-    }
+    format_expression(expr, &|reference| ref_to_name(reference, engine))
 }

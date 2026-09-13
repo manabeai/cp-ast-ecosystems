@@ -194,7 +194,9 @@ fn var_type_to_expected(fill: &FillContent) -> Option<ExpectedType> {
         FillContent::WeightedEdgeList { weight_type, .. } => {
             Some(var_type_to_expected_type(weight_type))
         }
-        FillContent::GridTemplate { cell_type, .. } => Some(var_type_to_expected_type(cell_type)),
+        FillContent::Grid { cell_type, .. } | FillContent::GridTemplate { cell_type, .. } => {
+            Some(var_type_to_expected_type(cell_type))
+        }
         _ => None,
     }
 }

@@ -399,12 +399,27 @@ pub struct SumBoundDefDto {
 /// Rich projection of the entire AST for the editor UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullProjectionDto {
+    pub input_format: InputFormatProjectionDto,
+    pub input_surface: InputSurfaceProjectionDto,
     pub nodes: Vec<ProjectedNodeDto>,
     pub structure_lines: Vec<StructureLineDto>,
     pub hotspots: Vec<HotspotDto>,
     pub constraints: ProjectedConstraintsDto,
     pub available_vars: Vec<ExprCandidateDto>,
     pub completeness: CompletenessSummaryDto,
+    pub generation: GenerationProjectionDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputFormatProjectionDto {
+    pub lines: Vec<InputFormatLineProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputFormatLineProjectionDto {
+    pub depth: usize,
+    pub tex: String,
+    pub node_ids: Vec<String>,
 }
 
 /// A display row in the Structure pane.
@@ -430,9 +445,42 @@ pub struct NodeEditProjectionDto {
     pub kind: String,
     pub name: String,
     pub value_type: String,
+    pub base_type: String,
     pub length_expr: Option<String>,
     pub allowed_kinds: Vec<String>,
     pub allowed_types: Vec<String>,
+    pub horizontal: AxisEditProjectionDto,
+    pub vertical: AxisEditProjectionDto,
+    pub remove: Option<RemoveNodeProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AxisEditProjectionDto {
+    pub mode: String,
+    pub length_expr: Option<String>,
+    pub options: Vec<AxisOptionProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AxisOptionProjectionDto {
+    pub value: String,
+    pub label: String,
+    pub node_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputSurfaceProjectionDto {
+    pub name_helpers: Vec<String>,
+    pub name_max_chars: usize,
+    pub primitive_types: Vec<String>,
+    pub axis_options: Vec<AxisOptionProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveNodeProjectionDto {
+    pub parent_id: String,
+    pub slot_name: String,
+    pub child_id: String,
 }
 
 /// An insertion point in the UI.
@@ -478,6 +526,10 @@ pub struct ProjectedConstraintsDto {
     pub items: Vec<ConstraintItemDto>,
     pub drafts: Vec<DraftConstraintDto>,
     pub completed: Vec<CompletedConstraintDto>,
+    #[serde(default)]
+    pub sum_bound_targets: Vec<ExprCandidateDto>,
+    #[serde(default)]
+    pub expression_operations: Vec<cp_ast_core::projection::ExpressionOperationProjection>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -492,6 +544,8 @@ pub struct ConstraintItemDto {
     pub draft_index: Option<usize>,
     pub completed_index: Option<usize>,
     pub edit: Option<ConstraintEditProjectionDto>,
+    #[serde(default)]
+    pub expression_variables: Vec<ExprCandidateDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -501,16 +555,43 @@ pub enum ConstraintEditProjectionDto {
         lower: String,
         upper: String,
         constraint_id: Option<String>,
+        slider: IntervalSliderProjectionDto,
     },
     CharSet {
         charset: CharSetSpecDto,
         constraint_id: Option<String>,
+        choices: Vec<CharSetChoiceProjectionDto>,
     },
     StringLength {
         min: String,
         max: String,
         constraint_id: Option<String>,
+        slider: IntervalSliderProjectionDto,
     },
+    SumBound {
+        upper: String,
+        constraint_id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntervalSliderProjectionDto {
+    pub enabled: bool,
+    pub stops: Vec<IntervalStopProjectionDto>,
+    pub lower_index: usize,
+    pub upper_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntervalStopProjectionDto {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharSetChoiceProjectionDto {
+    pub value: String,
+    pub preview: String,
 }
 
 /// An unfilled constraint generated on-the-fly by projection.
@@ -547,4 +628,18 @@ pub struct CompletenessSummaryDto {
     pub filled_slots: usize,
     pub unsatisfied_constraints: usize,
     pub is_complete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenerationProjectionDto {
+    pub can_generate: bool,
+    pub blockers: Vec<GenerationBlockerProjectionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenerationBlockerProjectionDto {
+    pub kind: String,
+    pub count: usize,
+    pub target_ids: Vec<String>,
+    pub target_names: Vec<String>,
 }

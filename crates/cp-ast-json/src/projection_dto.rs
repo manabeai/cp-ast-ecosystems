@@ -2,17 +2,23 @@
 
 use cp_ast_core::constraint::CharSetSpec;
 use cp_ast_core::projection::types::{
-    CandidateField, CompletedConstraint, CompletenessSummary, ConstraintEditProjection,
-    ConstraintItem, ConstraintItemStatus, DraftConstraint, ExprCandidate, FullProjection,
-    HoleCandidateDetail, Hotspot, HotspotAction, HotspotActionKind, HotspotDirection,
+    AxisOptionProjection, CandidateField, CharSetChoiceProjection, CompletedConstraint,
+    CompletenessSummary, ConstraintEditProjection, ConstraintItem, ConstraintItemStatus,
+    DraftConstraint, ExprCandidate, FullProjection, GenerationBlockerProjection,
+    GenerationProjection, HoleCandidateDetail, Hotspot, HotspotAction, HotspotActionKind,
+    HotspotDirection, InputFormatProjection, InputSurfaceProjection, IntervalSliderProjection,
     NodeEditProjection, ProjectedConstraints, ProjectedNode, StructureLine,
 };
 
 use crate::dto::{
-    CandidateFieldDto, CharSetSpecDto, CompletedConstraintDto, CompletenessSummaryDto,
-    ConstraintEditProjectionDto, ConstraintItemDto, DraftConstraintDto, ExprCandidateDto,
-    FullProjectionDto, HoleCandidateDetailDto, HotspotActionDto, HotspotDto, NodeEditProjectionDto,
-    ProjectedConstraintsDto, ProjectedNodeDto, StructureLineDto,
+    AxisEditProjectionDto, AxisOptionProjectionDto, CandidateFieldDto, CharSetChoiceProjectionDto,
+    CharSetSpecDto, CompletedConstraintDto, CompletenessSummaryDto, ConstraintEditProjectionDto,
+    ConstraintItemDto, DraftConstraintDto, ExprCandidateDto, FullProjectionDto,
+    GenerationBlockerProjectionDto, GenerationProjectionDto, HoleCandidateDetailDto,
+    HotspotActionDto, HotspotDto, InputFormatLineProjectionDto, InputFormatProjectionDto,
+    InputSurfaceProjectionDto, IntervalSliderProjectionDto, IntervalStopProjectionDto,
+    NodeEditProjectionDto, ProjectedConstraintsDto, ProjectedNodeDto, RemoveNodeProjectionDto,
+    StructureLineDto,
 };
 use crate::error::ConversionError;
 
@@ -29,6 +35,8 @@ pub fn serialize_projection(proj: &FullProjection) -> Result<String, ConversionE
 #[must_use]
 pub fn projection_to_dto(proj: &FullProjection) -> FullProjectionDto {
     FullProjectionDto {
+        input_format: input_format_to_dto(&proj.input_format),
+        input_surface: input_surface_to_dto(&proj.input_surface),
         nodes: proj.nodes.iter().map(projected_node_to_dto).collect(),
         structure_lines: proj
             .structure_lines
@@ -43,6 +51,42 @@ pub fn projection_to_dto(proj: &FullProjection) -> FullProjectionDto {
             .map(expr_candidate_to_dto)
             .collect(),
         completeness: completeness_to_dto(&proj.completeness),
+        generation: generation_to_dto(&proj.generation),
+    }
+}
+
+fn input_surface_to_dto(input: &InputSurfaceProjection) -> InputSurfaceProjectionDto {
+    InputSurfaceProjectionDto {
+        name_helpers: input.name_helpers.clone(),
+        name_max_chars: input.name_max_chars,
+        primitive_types: input.primitive_types.clone(),
+        axis_options: input.axis_options.iter().map(axis_option_to_dto).collect(),
+    }
+}
+
+fn axis_option_to_dto(option: &AxisOptionProjection) -> AxisOptionProjectionDto {
+    AxisOptionProjectionDto {
+        value: option.value.clone(),
+        label: option.label.clone(),
+        node_id: option.node_id.value().to_string(),
+    }
+}
+
+fn input_format_to_dto(input: &InputFormatProjection) -> InputFormatProjectionDto {
+    InputFormatProjectionDto {
+        lines: input
+            .lines
+            .iter()
+            .map(|line| InputFormatLineProjectionDto {
+                depth: line.depth,
+                tex: line.tex.clone(),
+                node_ids: line
+                    .node_ids
+                    .iter()
+                    .map(|id| id.value().to_string())
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -68,9 +112,35 @@ fn node_edit_to_dto(edit: &NodeEditProjection) -> NodeEditProjectionDto {
         kind: edit.kind.clone(),
         name: edit.name.clone(),
         value_type: edit.value_type.clone(),
+        base_type: edit.base_type.clone(),
         length_expr: edit.length_expr.clone(),
         allowed_kinds: edit.allowed_kinds.clone(),
         allowed_types: edit.allowed_types.clone(),
+        horizontal: AxisEditProjectionDto {
+            mode: edit.horizontal.mode.clone(),
+            length_expr: edit.horizontal.length_expr.clone(),
+            options: edit
+                .horizontal
+                .options
+                .iter()
+                .map(axis_option_to_dto)
+                .collect(),
+        },
+        vertical: AxisEditProjectionDto {
+            mode: edit.vertical.mode.clone(),
+            length_expr: edit.vertical.length_expr.clone(),
+            options: edit
+                .vertical
+                .options
+                .iter()
+                .map(axis_option_to_dto)
+                .collect(),
+        },
+        remove: edit.remove.as_ref().map(|remove| RemoveNodeProjectionDto {
+            parent_id: remove.parent_id.value().to_string(),
+            slot_name: remove.slot_name.clone(),
+            child_id: remove.child_id.value().to_string(),
+        }),
     }
 }
 
@@ -141,6 +211,12 @@ fn hotspot_direction_str(d: HotspotDirection) -> String {
 
 fn projected_constraints_to_dto(pc: &ProjectedConstraints) -> ProjectedConstraintsDto {
     ProjectedConstraintsDto {
+        sum_bound_targets: pc
+            .sum_bound_targets
+            .iter()
+            .map(expr_candidate_to_dto)
+            .collect(),
+        expression_operations: pc.expression_operations.clone(),
         items: pc.items.iter().map(constraint_item_to_dto).collect(),
         drafts: pc.drafts.iter().map(draft_constraint_to_dto).collect(),
         completed: pc
@@ -153,6 +229,11 @@ fn projected_constraints_to_dto(pc: &ProjectedConstraints) -> ProjectedConstrain
 
 fn constraint_item_to_dto(item: &ConstraintItem) -> ConstraintItemDto {
     ConstraintItemDto {
+        expression_variables: item
+            .expression_variables
+            .iter()
+            .map(expr_candidate_to_dto)
+            .collect(),
         index: item.index,
         status: match item.status {
             ConstraintItemStatus::Draft => "draft",
@@ -172,31 +253,67 @@ fn constraint_item_to_dto(item: &ConstraintItem) -> ConstraintItemDto {
 
 fn constraint_edit_to_dto(edit: &ConstraintEditProjection) -> ConstraintEditProjectionDto {
     match edit {
+        ConstraintEditProjection::SumBound {
+            upper,
+            constraint_id,
+        } => ConstraintEditProjectionDto::SumBound {
+            upper: upper.clone(),
+            constraint_id: constraint_id.clone(),
+        },
         ConstraintEditProjection::Range {
             lower,
             upper,
             constraint_id,
+            slider,
         } => ConstraintEditProjectionDto::Range {
             lower: lower.clone(),
             upper: upper.clone(),
             constraint_id: constraint_id.clone(),
+            slider: slider_to_dto(slider),
         },
         ConstraintEditProjection::CharSet {
             charset,
             constraint_id,
+            choices,
         } => ConstraintEditProjectionDto::CharSet {
             charset: charset_spec_to_dto(charset),
             constraint_id: constraint_id.clone(),
+            choices: choices.iter().map(charset_choice_to_dto).collect(),
         },
         ConstraintEditProjection::StringLength {
             min,
             max,
             constraint_id,
+            slider,
         } => ConstraintEditProjectionDto::StringLength {
             min: min.clone(),
             max: max.clone(),
             constraint_id: constraint_id.clone(),
+            slider: slider_to_dto(slider),
         },
+    }
+}
+
+fn slider_to_dto(slider: &IntervalSliderProjection) -> IntervalSliderProjectionDto {
+    IntervalSliderProjectionDto {
+        enabled: slider.enabled,
+        stops: slider
+            .stops
+            .iter()
+            .map(|stop| IntervalStopProjectionDto {
+                value: stop.value.clone(),
+                label: stop.label.clone(),
+            })
+            .collect(),
+        lower_index: slider.lower_index,
+        upper_index: slider.upper_index,
+    }
+}
+
+fn charset_choice_to_dto(choice: &CharSetChoiceProjection) -> CharSetChoiceProjectionDto {
+    CharSetChoiceProjectionDto {
+        value: choice.value.clone(),
+        preview: choice.preview.clone(),
     }
 }
 
@@ -250,5 +367,31 @@ fn completeness_to_dto(cs: &CompletenessSummary) -> CompletenessSummaryDto {
         filled_slots: cs.filled_slots,
         unsatisfied_constraints: cs.unsatisfied_constraints,
         is_complete: cs.is_complete,
+    }
+}
+
+fn generation_to_dto(generation: &GenerationProjection) -> GenerationProjectionDto {
+    GenerationProjectionDto {
+        can_generate: generation.can_generate,
+        blockers: generation
+            .blockers
+            .iter()
+            .map(generation_blocker_to_dto)
+            .collect(),
+    }
+}
+
+fn generation_blocker_to_dto(
+    blocker: &GenerationBlockerProjection,
+) -> GenerationBlockerProjectionDto {
+    GenerationBlockerProjectionDto {
+        kind: blocker.kind.clone(),
+        count: blocker.count,
+        target_ids: blocker
+            .target_ids
+            .iter()
+            .map(|id| id.value().to_string())
+            .collect(),
+        target_names: blocker.target_names.clone(),
     }
 }
